@@ -1204,6 +1204,12 @@ run_tier2(struct IOExtTD *io0, struct IOExtTD *io1, struct TestBuf *buf,
         if (quirk_cmd_skipped(CMD_STOP)) {
             stop_skip = 1;
         } else {
+            /* Take the stripe before stopping the unit, and blocking: a
+             * stopped unit holds every later request, so a worker that
+             * owns the stripe when CMD_STOP lands would never release it,
+             * and an attempt that failed would leave us skipping the
+             * CMD_START below. Workers only attempt, so they back off. */
+            stripes_obtain(0, 1);
             breadcrumb(tio, CMD_STOP, 0, 0, NULL);
             op_simple(io0, CMD_STOP, &sres);
 
@@ -1217,7 +1223,7 @@ run_tier2(struct IOExtTD *io0, struct IOExtTD *io1, struct TestBuf *buf,
             } else {
                 pin_check("stop-err", 0);
 
-                if (stripes_attempt(0, 1)) {
+                {
                     U64  off = cfg.range_start * (U64)ss;
                     UBYTE done_before_start;
                     struct Result rres;
@@ -1249,10 +1255,9 @@ run_tier2(struct IOExtTD *io0, struct IOExtTD *io1, struct TestBuf *buf,
                                         (LONG)rres.err);
                         matrix_fail("stop-start");
                     }
-
-                    stripes_release(0, 1);
                 }
             }
+            stripes_release(0, 1);
         }
     }
 
